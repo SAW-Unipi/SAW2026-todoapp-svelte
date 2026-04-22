@@ -1,3 +1,7 @@
+import { addDoc, collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
+import { authService } from "./auth.svelte";
+import { auth, db } from "./firebase";
+import { onAuthStateChanged, type Unsubscribe } from "firebase/auth";
 
 export interface Task {
     id: string;
@@ -6,59 +10,59 @@ export interface Task {
 }
 
 export interface List {
+    userId: string;
     id: string;
     title: string;
     tasks: Task[];
 }
 
 class ListState {
-    #data = $state<List[]>([
-        {
-            id: '1',
-            title: 'HTML',
-            tasks: [
-                {
-                    id: 't-1',
-                    title: 'Imparare i tag semantici',
-                    completed: false,
-                },
-                {
-                    id: 't-2',
-                    title: 'Imparare a strutturare una pagina',
-                    completed: true,
-                },
-            ],
-        },
-        {
-            id: '2',
-            title: 'CSS',
-            tasks: [],
-        },
-        {
-            id: '3',
-            title: 'JavaScript',
-            tasks: [],
-        },
-    ])
-
+    #data = $state<List[]>([]);
+    #unsubscribe: Unsubscribe | undefined = undefined;
     get data() { return this.#data; }
 
-    addList(title: string) {
+    constructor() {
+
+        onAuthStateChanged(auth, (user) => {
+            if (!user) {
+                this.#data = [];
+                this.#unsubscribe && this.#unsubscribe();
+                return
+            }
+            const q = query(collection(db, "lists"), where("userId", "==", authService.user?.uid));
+            this.#unsubscribe = onSnapshot(q, (querySnapshot) => {
+                if (!authService.user) {
+                    this.#data = [];
+                    return;
+                }
+                this.#data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as List));
+            });
+        });
+    }
+
+    async addList(title: string) {
         console.log('Adding list with title:', title);
-        const newList: List = {
-            id: crypto.randomUUID(),
+        if (!authService.user) {
+            console.error('No user authenticated, cannot add list');
+            return;
+        }
+        const newList: Partial<List> = {
+            userId: authService.user.uid,
             title,
             tasks: [],
         };
-        this.#data.push(newList);
+
+        await addDoc(collection(db, "lists"), newList);
+
     }
 
-    removeList(id: string) {
-        this.#data = this.#data.filter(l => l.id !== id);
+    async removeList(id: string) {
+        await deleteDoc(doc(db, "lists", id));
     }
 
-    updateList(id: string, newList: Partial<List>) {
-        this.#data = this.#data.map(l => l.id === id ? { ...l, ...newList } : l);
+    async updateList(id: string, newList: Partial<List>) {
+        const ref = doc(db, "lists", id);
+        await updateDoc(ref, newList);
     }
 }
 
@@ -67,8 +71,8 @@ export const listService = new ListState();
 class TasksService {
     currentListId = $state<string | null>(null);
     currentList: List | undefined;
-    
-    constructor(private listService: ListState) { 
+
+    constructor(private listService: ListState) {
         this.currentList = $derived(this.listService.data.find(l => l.id === this.currentListId));
     }
 
@@ -77,7 +81,7 @@ class TasksService {
     }
 
     addTask(title: string) {
-        
+
         if (!this.currentList) return;
         const tasks = this.currentList.tasks || [];
         this.listService.updateList(this.currentList.id, { tasks: [...tasks, { id: crypto.randomUUID(), title, completed: false }] });

@@ -1,12 +1,11 @@
 import { getAuth, getRedirectResult, GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from "firebase/auth";
-import { app } from "./firebase";
+import { app, auth } from "./firebase";
 
 class AuthState {
     #user = $state<User | null | undefined>(undefined);
-    #auth = getAuth(app);
     
     constructor() {
-        onAuthStateChanged(this.#auth, (user) => {
+        onAuthStateChanged(auth, (user) => {
             this.#user = user;
         });
     }
@@ -20,17 +19,17 @@ class AuthState {
     }
 
     login(username: string, password: string) {
-        signInWithEmailAndPassword(this.#auth, username, password);
+        signInWithEmailAndPassword(auth, username, password);
     }
 
     logout() {
-        signOut(this.#auth);
+        signOut(auth);
     }
 
     async loginWithGoogle() {
         const provider = new GoogleAuthProvider();
         provider.setCustomParameters({ prompt: 'select_account' });
-        await signInWithPopup(this.#auth, provider);
+        await signInWithPopup(auth, provider);
     }
     
 }
